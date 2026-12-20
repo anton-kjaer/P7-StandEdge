@@ -1,0 +1,13 @@
+torch>=2.4
+transformers==5.17.0
+numpy
+scipy
+scikit-image>=0.24
+shapely>=2.0
+rasterio
+affine
+requests
+pillow
+# higra   # method B (commented out)
+pandas
+matplotlib

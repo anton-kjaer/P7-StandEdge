@@ -1,0 +1,133 @@
+# Settings of the final system. Note: Paths are relative to the folder.
+
+[data]
+local_dir = "../local"                                   # estate dumps + exports/ (private, not included)
+run = "../mosaics/20261028-154746"
+mosaics = "{run}/{area}_z18_rgb.npz"
+features = "{run}/features/{area}_z18_t512_s256b_sat.npy"
+extra_dir = "../local/extra"                             # Rosenborg: never in the split, only scored by `fold --final`
+backbone_dir = "../models/dinov3-vitl16-sat493m"         # facebook/dinov3-vitl16-pretrain-sat493m
+tile_px = 512                                            # DINOv3 input tile
+stride_px = 256                                          # 50% overlap, blended
+outline_close_m = 15.0                                   # close each outline by 15 m: roads/slivers < 30 m wide are
+                                                         # inside the forest and become units (sections/dataset.py)
+
+
+# Excluded forests
+exclude_areas = [
+    "x_8yCA5gCs8Y8CDkbepDsE_6McOrAEWKcoMJWObeb47",   # Lystskoven, only used in the more-data run
+    "x_iFpAGm4r1Io7oM5zxhiz_UH5VbwMTnouzXuWZoeaF",   # Ganer Skov
+    "x_iFpAGm4r1Io7oM5zxhiz_jelWOyRm9ksRn2diLNXV",   # Kastanjelunden
+    "x_iFpAGm4r1Io7oM5zxhiz_6Jpt95XeMHgQftr2zUW3",   # Sdr. Vium Skoleskov
+    "NFB7q09PIjUUYj0DhSww__14",   # Skive kommune skove (part 15/41)
+    "NFB7q09PIjUUYj0DhSww__15",   # Skive kommune skove (part 16/41)
+    "NFB7q09PIjUUYj0DhSww__17",   # Skive kommune skove (part 18/41)
+    "NFB7q09PIjUUYj0DhSww__18",   # Skive kommune skove (part 19/41)
+    "NFB7q09PIjUUYj0DhSww__20",   # Skive kommune skove (part 21/41)
+    "NFB7q09PIjUUYj0DhSww__21",   # Skive kommune skove (part 22/41)
+    "NFB7q09PIjUUYj0DhSww__23",   # Skive kommune skove (part 24/41)
+    "NFB7q09PIjUUYj0DhSww__24",   # Skive kommune skove (part 25/41)
+    "NFB7q09PIjUUYj0DhSww__25",   # Skive kommune skove (part 26/41)
+    "NFB7q09PIjUUYj0DhSww__26",   # Skive kommune skove (part 27/41)
+    "NFB7q09PIjUUYj0DhSww__27",   # Skive kommune skove (part 28/41)
+    "NFB7q09PIjUUYj0DhSww__28",   # Skive kommune skove (part 29/41)
+    "NFB7q09PIjUUYj0DhSww__31",   # Skive kommune skove (part 32/41)
+    "NFB7q09PIjUUYj0DhSww__32",   # Skive kommune skove (part 33/41)
+    "NFB7q09PIjUUYj0DhSww__34",   # Skive kommune skove (part 35/41)
+    "NFB7q09PIjUUYj0DhSww__35",   # Skive kommune skove (part 36/41)
+    "NFB7q09PIjUUYj0DhSww__37",   # Skive kommune skove (part 38/41)
+    "NFB7q09PIjUUYj0DhSww__38",   # Skive kommune skove (part 39/41)
+    "NFB7q09PIjUUYj0DhSww__39",   # Skive kommune skove (part 40/41)
+    "NFB7q09PIjUUYj0DhSww__40",   # Skive kommune skove (part 41/41)
+    "NFB7q09PIjUUYj0DhSww__5",   # Skive kommune skove (part 6/41)
+    "NFB7q09PIjUUYj0DhSww__6",   # Skive kommune skove (part 7/41)
+    "NFB7q09PIjUUYj0DhSww__7",   # Skive kommune skove (part 8/41)
+    "NFB7q09PIjUUYj0DhSww__8",   # Skive kommune skove (part 9/41)
+]
+
+[labels]
+outline_ignore_cells = 1       # label cells along the forest outline left out of the boundary loss
+# distance target: distance to the section's own edge / that section's deepest point (sections/dataset.py)
+
+[model]                        # MMSegmentation's FCNHead (sections/decoder.py)
+in_dims = 1024                 # 1026 with canopy height as input (sections/dataset.py, commented out)
+channels = 64
+dropout = 0.1
+heads = ["boundary", "distance"]
+
+[loss]
+tanimoto_smooth = 1e-5         # Tanimoto loss with complement on both maps (sections/decoder.py)
+
+[train]
+seed = 0                       # fixed, so the split and the random crops are the same each time
+batch = 16
+crop = 64                      # feature cells (~340 m)
+lr = 5e-4
+weight_decay = 0.05
+max_steps = 6000
+augment = true                 # random flips + 90° rotations
+eval_every = 50
+patience = 16                  # checks without improvement before stopping
+amp = true                     # bf16 autocast on CUDA
+# checkpoint: the lowest validation loss (sections/train.py)
+
+[split]
+val_fraction = 0.175
+whole_forest_max_share = 0.08
+buffer_cells = 64              # feature cells between a validation strip and its training part
+min_strip_cells = 0            # a validation strip of any width is kept
+final_test = ["vnyB1TnoBAzpgIHCjKRN", "SZae7BAzXVYHyOZAmQtV"]   # Gammelskov, Hinge: only `fold --final`
+
+[infer]
+tile = 64
+stride = 32
+feature_batch = 32             # DINOv3 tiles per batch in `fetch`
+
+[post]                         # method A, tuned on the validation pieces (sections/segment.py)
+beta = 0.5                     # F0.5 ...
+iou = 0.5                      # ... at IoU 0.5
+h = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5]   # method A: h-maxima height, distance map in 0-1
+# tb = [0.03, 0.05, 0.075, 0.1, 0.125, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6, 0.7, 0.8]   # method B (commented out): cut level
+min_area_ha = [0.1, 0.2]
+
+[baseline]                     # DINO-only merge (sections/baselines.py)
+w_height = [0.0]               # 0 = DINO-only; [0.0, 0.02, 0.04, 0.08] per metre of canopy-height difference for
+                               # the baseline with canopy height (commented out)
+merge_d = [0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6]
+min_area_ha = [0.1, 0.2]
+pca_per_forest = 5000          # feature cells per forest in the PCA sample
+pca_seed = 0
+
+[heights]                      # canopy height (sections/heights.py): only for commented-out code (baseline with
+                               # height, decoder with height)
+dhm_dir = "../local/dhm"       # elevation tiles, {dtm,dsm}/<x>_<y>.tif, fetched automatically
+path = "{run}/pixels/{area}_p4.npz"
+
+[paths]
+out = "out"                    # everything the code writes: out/runs/<fold>/, out/results/, out/data/, out/figures/
+
+[analysis]                     # python -m analysis: tables and figures from the runs in out/runs/
+# out/runs/final                    `fold --final` (Gammelskov, Hinge, Rosenborg)
+# out/runs/<estate id>              `fold --test-estate <estate id>`, one per development fold
+# out/runs/<estate id>_height       the same fold, decoder with canopy height as input (saved from the experiments)
+# out/runs/more_data                trained with Gammelskov + Lystskoven added (saved from the experiments)
+data_exclude = ["x_8yCA5gCs8Y8CDkbepDsE_6McOrAEWKcoMJWObeb47"]   # Lystskoven: not in the data analysis, only used in the more-data run
+block_m = 200.0                # bootstrap: square blocks of about 200 m ...
+n_boot = 10000                 # ... resampled 10,000 times
+seed = 0
+boundary_tol = 2               # label cells, about 5.3 m, the main tolerance
+
+[analysis.folds]               # development folds: held-out estate -> estate id
+"Børglum" = "L3nApX7Gicji1HdxLlLB"
+"Skive" = "NFB7q09PIjUUYj0DhSww"
+"Sønderlund" = "mPBrXVQX1xuzLksMssZh"
+"Ringkøbing-Skjern" = "iFpAGm4r1Io7oM5zxhiz"
+
+[analysis.estate_names]
+"L3nApX7Gicji1HdxLlLB" = "Børglum"
+"NFB7q09PIjUUYj0DhSww" = "Skive"
+"mPBrXVQX1xuzLksMssZh" = "Sønderlund"
+"iFpAGm4r1Io7oM5zxhiz" = "Ringkøbing-Skjern"
+"SZae7BAzXVYHyOZAmQtV" = "Hinge"
+"vnyB1TnoBAzpgIHCjKRN" = "Gammelskov"
+"8yCA5gCs8Y8CDkbepDsE" = "Rosenborg"
