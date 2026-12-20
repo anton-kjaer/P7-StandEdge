@@ -8,6 +8,11 @@ The system utilizes a pretrained frozen DINOv3 as feature extractor, which a tra
 
 The repo also includes the code for the baseline (DINO-only merge), the metrics, and the data exploration. The comparison method (hierarchical watershed) and the baseline with canopy height are included as commented-out code.
 
+
+The reported model was trained with an earlier version of the training script;
+`sections/train.py` is the cleaned-up version of it. It has been tested and gives the same output as the reported results.
+
+
 ## Structure of the repo
 
 ```
@@ -62,3 +67,8 @@ With the report's frozen checkpoint, `predict` needs `--h 0.2 --min-area-ha 0.1`
 Requires a Datafordeler API key in `DATAFORDELEREN_TOKEN` (environment or `.env`), the DINOv3 weights
 (`facebook/dinov3-vitl16-pretrain-sat493m` on Hugging Face) in `data.backbone_dir`, and the forest data in
 `data.local_dir` (private, not included).
+
+
+## License notice
+Built with DINOv3. The DINOv3 weights are not included and are subject to the
+[DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license).
