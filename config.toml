@@ -83,11 +83,11 @@ tile = 64
 stride = 32
 feature_batch = 32             # DINOv3 tiles per batch in `fetch`
 
-[post]                         # method A, tuned on the validation pieces (sections/segment.py)
+[post]                         # StandEdge, tuned on the validation pieces (sections/segment.py)
 beta = 0.5                     # F0.5 ...
 iou = 0.5                      # ... at IoU 0.5
-h = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5]   # method A: h-maxima height, distance map in 0-1
-# tb = [0.03, 0.05, 0.075, 0.1, 0.125, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6, 0.7, 0.8]   # method B (commented out): cut level
+h = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5]   # StandEdge: h-maxima height, distance map in 0-1
+# tb = [0.03, 0.05, 0.075, 0.1, 0.125, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6, 0.7, 0.8]   # hierarchical watershed (commented out): cut level
 min_area_ha = [0.1, 0.2]
 
 [baseline]                     # DINO-only merge (sections/baselines.py)

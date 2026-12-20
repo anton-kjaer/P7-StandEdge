@@ -196,8 +196,8 @@ def cmd_fold(args, cfg: dict):
             cache[f.area.id] = quantise(predict_maps(model, f.grid, device, infer["tile"], infer["stride"]))
         return cache[f.area.id]
 
-    # tune method A on validation ----------------------------------------
-    log("  tuning method A on validation")
+    # tune StandEdge on validation ----------------------------------------
+    log("  tuning StandEdge on validation")
     (out / "maps").mkdir(exist_ok=True)
     val_items = []
     for i, p in enumerate(val_p):
@@ -209,14 +209,14 @@ def cmd_fold(args, cfg: dict):
                    gt=gt.astype(np.int32))
     post, rows = tune(val_items, cfg, log)
     _write_csv(out / "tuning.csv", rows)
-    # post_b, rows_b = tune_b(val_items, cfg, log)   # method B
-    # _write_csv(out / "tuning_b.csv", rows_b)
+    # post_hw, rows_hw = tune_hierarchical(val_items, cfg, log)   # hierarchical watershed
+    # _write_csv(out / "tuning_hierarchical.csv", rows_hw)
     meta = {"fold": fold, "post": post, **{k: v for k, v in info.items() if k != "history"}}
     save_model(out / "model.pt", model.cpu(), cfg, meta)
     model.to(device)
 
     # tune the baseline on validation ------------------------------------
-    settings = {"A": post}   # method B: , "B": post_b
+    settings = {"standedge": post}   # hierarchical watershed: , "hierarchical_watershed": post_hw
     if not args.no_baselines:
         log("  tuning the baseline on validation")
         proj = baselines.fit_projection(cfg, log)
@@ -224,11 +224,11 @@ def cmd_fold(args, cfg: dict):
         # def height_of(f):
         #     return heights.canopy_height(f, cfg, log=log)
 
-        val_uniform = []
+        val_baseline = []
         for p, (_, mask, gt, cell_m) in zip(val_p, val_items):
             grid = p.forest.grid[p.r0:p.r1, p.c0:p.c1]
-            val_uniform.append((baselines.Uniform(grid, mask, None, cell_m, proj), gt))
-        baseline_settings, baseline_rows = baselines.tune(val_uniform, cfg, log)
+            val_baseline.append((baselines.Baseline(grid, mask, None, cell_m, proj), gt))
+        baseline_settings, baseline_rows = baselines.tune(val_baseline, cfg, log)
         _write_csv(out / "tuning_baselines.csv", baseline_rows)
         settings.update(baseline_settings)
     (out / "settings.json").write_text(json.dumps(settings, indent=2))
@@ -239,11 +239,11 @@ def cmd_fold(args, cfg: dict):
     results, sections, validity = [], [], []
     for f in test:
         maps = maps_for(f)
-        labels = {"A": segment(maps, f.mask, f.cell_m, post)}
-        # labels["B"] = segment(maps, f.mask, f.cell_m, post_b)   # method B
+        labels = {"standedge": segment(maps, f.mask, f.cell_m, post)}
+        # labels["hierarchical_watershed"] = segment(maps, f.mask, f.cell_m, post_hw)
         if not args.no_baselines:
-            u = baselines.Uniform(f.grid, f.mask, None, f.cell_m, proj)
-            labels.update({m: u.segment(settings[m]) for m in settings if m not in ("A", "B")})
+            u = baselines.Baseline(f.grid, f.mask, None, f.cell_m, proj)
+            labels.update({m: u.segment(settings[m]) for m in settings if m not in ("standedge", "hierarchical_watershed")})
 
         gt = section_raster(f.area, f.mask.shape, f.t_label)
         for method, lab in labels.items():
@@ -252,15 +252,15 @@ def cmd_fold(args, cfg: dict):
                             "estate": data.estate(f.area.id), **counts, **scores(counts)})
             sections += [{"fold": fold, "method": method, "area_id": f.area.id, **s} for s in secs]
 
-        # method A as polygons, clipped to the user's outline (not the closed one)
-        fc = to_geojson(labels["A"], f.label_px, f.fwd, f.drawn_outline)
-        fc["properties"] = {"forest": f.area.name, "area_id": f.area.id, "crs": "EPSG:4326", "method": "A",
+        # StandEdge as polygons, clipped to the user's outline (not the closed one)
+        fc = to_geojson(labels["standedge"], f.label_px, f.fwd, f.drawn_outline)
+        fc["properties"] = {"forest": f.area.name, "area_id": f.area.id, "crs": "EPSG:4326", "method": "standedge",
                             **post}
         (out / "geojson" / f"{f.area.id}.geojson").write_text(json.dumps(fc))
         v = validate(fc, f.drawn_outline)
         validity.append({"area_id": f.area.id, **v})
-        _save_maps(out / "maps" / f"{f.area.id}.npz", maps, f.mask, f.t_label, labels=labels["A"].astype(np.int32))
-        log(f"    {f.area.name[:30]:30s} A: {summary(results[-len(labels)])}  valid={v['ok']}")
+        _save_maps(out / "maps" / f"{f.area.id}.npz", maps, f.mask, f.t_label, labels=labels["standedge"].astype(np.int32))
+        log(f"    {f.area.name[:30]:30s} StandEdge: {summary(results[-len(labels)])}  valid={v['ok']}")
 
     _write_csv(out / "scores.csv", results)
     _write_csv(out / "sections.csv", sections)
@@ -303,12 +303,12 @@ def cmd_predict(args, cfg: dict):
         dino_extractor.extract_to_file(rgb, _feature_path(run_cfg, area.id), *backbone, tile_px=d["tile_px"],
                                        stride_px=d["stride_px"], batch_size=cfg["infer"]["feature_batch"])
 
-    # method A's settings: from the command line, else from the checkpoint
+    # StandEdge's settings: from the command line, else from the checkpoint
     params = ckpt["meta"]["post"]
     if args.h is not None or args.min_area_ha is not None:
         params = {"h": args.h, "min_area_ha": args.min_area_ha}
     if params.get("h") is None or params.get("min_area_ha") is None:
-        raise SystemExit("this checkpoint holds no method A settings: give --h and --min-area-ha "
+        raise SystemExit("this checkpoint holds no StandEdge settings: give --h and --min-area-ha "
                          "(the final system: --h 0.2 --min-area-ha 0.1)")
     params = {"h": params["h"], "min_area_ha": params["min_area_ha"]}
 
@@ -316,7 +316,7 @@ def cmd_predict(args, cfg: dict):
     maps = quantise(predict_maps(model, f.grid, device, run_cfg["infer"]["tile"], run_cfg["infer"]["stride"]))
     labels = segment(maps, f.mask, f.cell_m, params)
     fc = to_geojson(labels, f.label_px, f.fwd, f.drawn_outline)
-    fc["properties"] = {"forest": area.name, "area_id": area.id, "crs": "EPSG:4326", "method": "A", **params}
+    fc["properties"] = {"forest": area.name, "area_id": area.id, "crs": "EPSG:4326", "method": "standedge", **params}
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(fc))
     print(f"{len(fc['features'])} sections -> {args.out} in {time.time() - t0:.1f} s  "
@@ -340,14 +340,14 @@ def parse_args():
     s = sub.add_parser("fold")
     s.add_argument("--test-estate", nargs="+")
     s.add_argument("--final", action="store_true")
-    s.add_argument("--no-baselines", action="store_true", help="method A only")
+    s.add_argument("--no-baselines", action="store_true", help="StandEdge only")
 
     s = sub.add_parser("predict")
     s.add_argument("--checkpoint", required=True)
     s.add_argument("--area", required=True)
     s.add_argument("--out", required=True)
-    s.add_argument("--h", type=float, help="method A's h (default: the checkpoint's setting)")
-    s.add_argument("--min-area-ha", type=float, help="method A's minimum area (default: the checkpoint's)")
+    s.add_argument("--h", type=float, help="StandEdge's h (default: the checkpoint's setting)")
+    s.add_argument("--min-area-ha", type=float, help="StandEdge's minimum area (default: the checkpoint's)")
     return p.parse_args()
 
 

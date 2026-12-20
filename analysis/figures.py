@@ -29,7 +29,7 @@ from skimage.segmentation import find_boundaries
 
 from analysis.common import all_areas, load_run, out_dir, run_settings
 from sections.evaluate import section_outcomes
-from sections.segment import hmax_markers, merge_small, regions_a
+from sections.segment import hmax_markers, merge_small, standedge_regions
 
 OUTCOME_COLOUR = {"found": "#009E73", "merged": "#E69F00", "split": "#CC79A7", "missed": "#56B4E9"}  # Okabe-Ito
 FOUND_COLOUR = {"found": "#009E73", "not found": "#D55E00"}
@@ -178,8 +178,8 @@ def figure_5_1(cfg, forest="SZae7BAzXVYHyOZAmQtV", name="figure_5_1"):
     areas = all_areas(cfg)
     val, test = load_run(cfg, "final", areas)
     item = next(t for t in test if t.area_id == forest)
-    settings = run_settings(cfg, "final", val, None, log=lambda m: None)["A"]
-    raw = regions_a(item.maps, item.mask, settings["h"])
+    settings = run_settings(cfg, "final", val, None, log=lambda m: None)["standedge"]
+    raw = standedge_regions(item.maps, item.mask, settings["h"])
     final = merge_small(raw, settings["min_area_ha"] * 10_000 / item.cell_m ** 2)
     markers = hmax_markers(np.where(item.mask, item.maps["distance"], 0).astype(np.uint8),
                            max(1, int(round(settings["h"] * 255))), item.mask)

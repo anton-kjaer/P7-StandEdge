@@ -213,12 +213,12 @@ def run_final(cfg: dict, log=print) -> dict:
     cover = []
     for it in test:
         outline = polygonal(shapely.make_valid(it.area.outline))
-        fc = to_geojson(labels[it.stem]["A"], 1, it.transform, outline)
+        fc = to_geojson(labels[it.stem]["standedge"], 1, it.transform, outline)
         cover.append({"estate": estate_name(cfg, it.area_id), **validate(fc, outline)})
     res["polygons"] = pd.DataFrame(cover)
 
     # bootstrap: Gammelskov and Hinge together, Rosenborg (data.extra_dir) on its own
-    pairs = [("A", "dino_only")]   # with method B / the baseline with height: ("B", ...), (..., "uniform")
+    pairs = [("standedge", "baseline")]   # also: ("hierarchical_watershed", ...), (..., "baseline_canopy")
     groups = sorted({it.group for it in test})
     res["bootstrap"] = pd.concat([bootstrap_f1(cfg, [it for it in test if it.group == g], labels, pairs)
                                   for g in groups], ignore_index=True)
@@ -241,9 +241,9 @@ def run_folds(cfg: dict, log=print) -> dict:
         # the same fold with canopy height as an extra input of the decoder (StandEdge only)
         val_h, test_h = load_run(cfg, f"{estate_id}_height", areas)
         settings_h = run_settings(cfg, f"{estate_id}_height", val_h, None, log)
-        labels_h = labels_for(test_h, settings_h, None, ("A",), log)
+        labels_h = labels_for(test_h, settings_h, None, ("standedge",), log)
         f_h = score("folds", cfg, test_h, labels_h)[0]
-        all_forests.append(f_h.assign(method="A_height"))
+        all_forests.append(f_h.assign(method="standedge_height"))
     forests = pd.concat(all_forests, ignore_index=True)
     return {"forests": forests, "pooled": pooled(forests)}
 
@@ -252,7 +252,7 @@ def run_folds(cfg: dict, log=print) -> dict:
 def run_more_data(cfg: dict, log=print) -> dict:
     val, test = load_run(cfg, "more_data", _areas(cfg))
     settings = run_settings(cfg, "more_data", val, None, log)
-    labels = labels_for(test, settings, None, ("A",), log)   # method B: ("A", "B")
+    labels = labels_for(test, settings, None, ("standedge",), log)   # also "hierarchical_watershed"
     forests = score("more-data", cfg, test, labels)[0]
     return {"forests": forests, "pooled": pooled(forests)}
 

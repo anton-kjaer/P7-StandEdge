@@ -10,8 +10,8 @@ The baseline is not trained. It only uses the DINOv3 features, and puts areas to
 There are two settings: how different two regions may be and still be merged, and the smallest allowed area.
 They are chosen on the validation forests, in the same way as for StandEdge, so the comparison is fair.
 
-There is also a version that uses the canopy height, which is commented out. To use it, pass the height to Uniform
-(analysis/common.py, sections/__main__.py), set baseline.w_height in config.toml and uncomment the "uniform" lines
+There is also a version that uses the canopy height, which is commented out. To use it, pass the height to Baseline
+(analysis/common.py, sections/__main__.py), set baseline.w_height in config.toml and uncomment the "baseline_canopy" lines
 in tune().
 
 Sources:
@@ -235,7 +235,7 @@ def merge(labels, F_cells, edges_u, cell_m, w_h, threshold, min_area_m2=0.0) -> 
 # ---------------- per forest and tuning ---------------------------------------
 
 # The baseline for one forest. The small pieces are only made once, so it is quick to try different settings.
-class Uniform:
+class Baseline:
     def __init__(self, grid, mask, height, cell_m, proj):
         if height is None:
             height = np.full(mask.shape, np.nan, dtype=np.float32)
@@ -279,8 +279,8 @@ def tune(val, cfg: dict, log=print) -> tuple[dict, list[dict]]:
                 p, r, f = pooled_prf(counts, pc["beta"])
                 rows.append({"w_h": w_h, "d": d, "min_area_ha": min_ha, "precision": p, "recall": r, "f_beta": f})
 
-    chosen = {"dino_only": max((r for r in rows if r["w_h"] == 0), key=lambda r: r["f_beta"])}
-    # chosen["uniform"] = max(rows, key=lambda r: r["f_beta"])   # the baseline with canopy height
+    chosen = {"baseline": max((r for r in rows if r["w_h"] == 0), key=lambda r: r["f_beta"])}
+    # chosen["baseline_canopy"] = max(rows, key=lambda r: r["f_beta"])   # the baseline with canopy height
     settings = {name: {k: r[k] for k in ("w_h", "d", "min_area_ha")} for name, r in chosen.items()}
     for name, r in chosen.items():
         log(f"    {name}: w_h {r['w_h']}, d {r['d']}, min area {r['min_area_ha']} ha: "

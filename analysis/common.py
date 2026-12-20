@@ -7,9 +7,9 @@ A run is a folder in out/runs/ made by `python -m sections fold`. Its maps/ fold
 piece (val<number>_<area>.npz) and one for each test forest (<area>.npz).
 
 The methods have the same names in all tables:
-  A          StandEdge
-  dino_only  the baseline
-Two more are commented out: B, the hierarchical watershed, and uniform, the baseline with canopy height.
+  standedge               StandEdge
+  baseline                the baseline
+Two more are commented out: hierarchical_watershed, and baseline_canopy, the baseline with canopy height.
 """
 from __future__ import annotations
 
@@ -26,8 +26,7 @@ from sections.dataset import SUB, Forest
 from sections.evaluate import cell_metres, section_raster
 from sections.segment import segment, tune
 
-METHODS = ("A", "dino_only")   # commented out: "B", "uniform"
-NAMES = {"A": "StandEdge", "dino_only": "Baseline"}   # "B": "Hierarchical watershed", "uniform": "Baseline with height"
+METHODS = ("standedge", "baseline")   # commented out: "hierarchical_watershed", "baseline_canopy"
 
 
 # ---------------- configuration and forests -----------------------------------
@@ -75,7 +74,7 @@ class Saved:
         self.area_id = self.stem.split("_", 1)[1] if self.is_val else self.stem
         self.group = int(self.area_id in extra)   # 0: a forest of data.local_dir, 1: of data.extra_dir (Rosenborg)
         self.area = areas[self.area_id]
-        self.maps = {"boundary": z["boundary"], "distance": z["distance"]}   # uint8, as method A uses them
+        self.maps = {"boundary": z["boundary"], "distance": z["distance"]}   # uint8, as StandEdge uses them
         self.mask = z["mask"].astype(bool)
         self.transform = Affine(*z["transform"][:6])
         self.cell_m = cell_metres(self.transform)
@@ -119,7 +118,7 @@ class BaselineInputs:
     #     return heights.canopy_height(forest, self.cfg, log=self.log)
 
     # Prepares the baseline for one forest or validation piece.
-    def uniform(self, item: Saved) -> baselines.Uniform:
+    def baseline(self, item: Saved) -> baselines.Baseline:
         forest = self.forest(item.area)
         # offset of the item's window in the forest, in label cells (0 for a whole forest)
         col = int(round((item.transform.c - forest.t_label.c) / forest.t_label.a))
@@ -129,7 +128,7 @@ class BaselineInputs:
             raise SystemExit(f"{item.stem}: the saved grid does not match the forest's label grid")
         grid = forest.grid[row // SUB:(row + h) // SUB, col // SUB:(col + w) // SUB]
         height = None   # with canopy height: self.height(forest)[row:row + h, col:col + w]
-        return baselines.Uniform(grid, item.mask, height, item.cell_m, self.projection)
+        return baselines.Baseline(grid, item.mask, height, item.cell_m, self.projection)
 
 
 # ---------------- settings and labels -----------------------------------------
@@ -140,13 +139,13 @@ def run_settings(cfg: dict, run: str, val: list[Saved], inputs: BaselineInputs |
     settings = json.loads(path.read_text()) if path.exists() else {}
     val_items = [(s.maps, s.mask, s.gt, s.cell_m) for s in val]
 
-    if "A" not in settings:
-        settings["A"] = tune(val_items, cfg, log)[0]
-    # if "B" not in settings:   # method B
-    #     settings["B"] = tune_b(val_items, cfg, log)[0]
-    if inputs is not None and "dino_only" not in settings:
+    if "standedge" not in settings:
+        settings["standedge"] = tune(val_items, cfg, log)[0]
+    # if "hierarchical_watershed" not in settings:
+    #     settings["hierarchical_watershed"] = tune_hierarchical(val_items, cfg, log)[0]
+    if inputs is not None and "baseline" not in settings:
         log(f"  {run}: tuning the baselines on {len(val)} validation pieces")
-        chosen, _ = baselines.tune([(inputs.uniform(s), s.gt) for s in val], cfg, log)
+        chosen, _ = baselines.tune([(inputs.baseline(s), s.gt) for s in val], cfg, log)
         settings.update(chosen)
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -157,13 +156,13 @@ def run_settings(cfg: dict, run: str, val: list[Saved], inputs: BaselineInputs |
 # Makes the final sections in one forest with each method.
 def method_labels(item: Saved, settings: dict, inputs: BaselineInputs | None, methods=METHODS) -> dict:
     labels = {}
-    uniform = None
+    baseline = None
     for m in methods:
-        if m in ("A", "B"):   # B: method B (commented out)
+        if m in ("standedge", "hierarchical_watershed"):
             labels[m] = item.labels(settings[m])
         elif inputs is not None and m in settings:
-            if uniform is None:
-                uniform = inputs.uniform(item)
-            labels[m] = uniform.segment(settings[m])
+            if baseline is None:
+                baseline = inputs.baseline(item)
+            labels[m] = baseline.segment(settings[m])
     return labels
 

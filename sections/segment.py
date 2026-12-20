@@ -11,7 +11,7 @@ It is done in four steps:
 There are two settings: h, which is how much a peak has to stand out to count, and the smallest allowed area.
 Different values are tried on the validation forests, and the best ones are used.
 
-Method B is another way of doing it that only uses the boundary map. It is kept as commented-out code.
+The hierarchical watershed is another way of doing it that only uses the boundary map. It is kept as commented-out code.
 
 Sources:
   - h-maxima markers: Lotufo et al. 2023, Sec. 6.3.4.4-6.3.4.6; skimage.morphology reconstruction and
@@ -22,7 +22,7 @@ Sources:
 """
 from __future__ import annotations
 
-# import higra as hg   # method B
+# import higra as hg   # hierarchical watershed
 import numpy as np
 import torch
 from skimage.measure import label as connected_components
@@ -83,7 +83,7 @@ def quantise(maps: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     return {k: (np.clip(x, 0, 1) * 255).astype(np.uint8) for k, x in maps.items()}
 
 
-# ---------------- method A ----------------------------------------------------
+# ---------------- StandEdge ---------------------------------------------------
 
 # Finds the markers, hopefully one in the middle of each section. Small bumps are flattened first, so they don't
 # get a marker of their own.
@@ -101,7 +101,7 @@ def hmax_markers(f_u8: np.ndarray, h_levels: int, mask: np.ndarray) -> np.ndarra
 
 # The watershed. The markers grow until they meet, which is mostly where the decoder sees a boundary.
 # An area without a marker only becomes its own region if it is not connected to the rest.
-def regions_a(maps_u8: dict[str, np.ndarray], mask: np.ndarray, h: float) -> np.ndarray:
+def standedge_regions(maps_u8: dict[str, np.ndarray], mask: np.ndarray, h: float) -> np.ndarray:
     dist = np.where(mask, maps_u8["distance"], 0).astype(np.uint8)
     boundary = maps_u8["boundary"].astype(np.float32) / 255
     markers = hmax_markers(dist, max(1, int(round(h * 255))), mask)
@@ -168,11 +168,11 @@ def merge_small(labels: np.ndarray, min_cells: float) -> np.ndarray:
     return relabel_sequential(remap[labels])[0]
 
 
-# ---------------- method B (commented out) -------------------------------------
+# ---------------- hierarchical watershed (commented out) ------------------------
 # To use it: uncomment this block, `import higra` above, the line in segment(), post.tb in config.toml and the
-# method B lines in sections/__main__.py (fold) and analysis/ (common.py, results.py); add higra to requirements.
+# hierarchical watershed lines in sections/__main__.py (fold) and analysis/ (common.py, results.py); add higra to requirements.
 #
-# def hierarchy_b(maps_u8: dict[str, np.ndarray], mask: np.ndarray):
+# def hierarchy(maps_u8: dict[str, np.ndarray], mask: np.ndarray):
 #     """(tree, altitudes): the watershed hierarchy by dynamics of the boundary map (1 outside the outline)."""
 #     boundary = maps_u8["boundary"].astype(np.float32) / 255
 #     b = np.where(mask, boundary, 1.0).astype(np.float64)
@@ -181,19 +181,19 @@ def merge_small(labels: np.ndarray, min_cells: float) -> np.ndarray:
 #     return hg.watershed_hierarchy_by_dynamics(graph, weights)
 #
 #
-# def cut_b(tree, altitudes, mask: np.ndarray, tb: float) -> np.ndarray:
-#     """Method B before the small-region step: the hierarchy cut at tb, split into connected parts."""
+# def hierarchical_cut(tree, altitudes, mask: np.ndarray, tb: float) -> np.ndarray:
+#     """The hierarchical watershed before the small-region step: the hierarchy cut at tb, split into connected parts."""
 #     labels = hg.labelisation_horizontal_cut_from_threshold(tree, altitudes, tb).astype(np.int64) + 1
 #     return connected_components(np.where(mask, labels, 0), background=0, connectivity=1).astype(np.int32)
 #
 #
-# def tune_b(val_items, cfg: dict, log=print) -> tuple[dict, list[dict]]:
-#     """As tune(), for method B's tb."""
+# def tune_hierarchical(val_items, cfg: dict, log=print) -> tuple[dict, list[dict]]:
+#     """As tune(), for the cut level tb of the hierarchical watershed."""
 #     pc = cfg["post"]
-#     trees = [hierarchy_b(maps, mask) for maps, mask, _, _ in val_items]
+#     trees = [hierarchy(maps, mask) for maps, mask, _, _ in val_items]
 #     rows = []
 #     for tb in pc["tb"]:
-#         base = [cut_b(*tree, mask, tb) for tree, (_, mask, _, _) in zip(trees, val_items)]
+#         base = [hierarchical_cut(*tree, mask, tb) for tree, (_, mask, _, _) in zip(trees, val_items)]
 #         for min_ha in pc["min_area_ha"]:
 #             counts = [quick_counts(merge_small(lab, min_ha * 10_000 / cell_m ** 2), gt, pc["iou"])
 #                       for lab, (_, _, gt, cell_m) in zip(base, val_items)]
@@ -201,7 +201,7 @@ def merge_small(labels: np.ndarray, min_cells: float) -> np.ndarray:
 #             rows.append({"tb": tb, "min_area_ha": min_ha, "precision": p, "recall": r, "f_beta": f,
 #                          "n_pred": sum(c[3] for c in counts)})
 #     best = max(rows, key=lambda r: r["f_beta"])
-#     log(f"    method B: tb {best['tb']}, min area {best['min_area_ha']} ha: F{pc['beta']} {best['f_beta']:.3f}")
+#     log(f"    hierarchical watershed: tb {best['tb']}, min area {best['min_area_ha']} ha: F{pc['beta']} {best['f_beta']:.3f}")
 #     return {"tb": best["tb"], "min_area_ha": best["min_area_ha"]}, rows
 
 
@@ -209,9 +209,9 @@ def merge_small(labels: np.ndarray, min_cells: float) -> np.ndarray:
 
 # The whole way from the predicted maps to the final regions.
 def segment(maps_u8: dict[str, np.ndarray], mask: np.ndarray, cell_m: float, params: dict) -> np.ndarray:
-    labels = regions_a(maps_u8, mask, params["h"])
-    # if "tb" in params:   # method B
-    #     labels = cut_b(*hierarchy_b(maps_u8, mask), mask, params["tb"])
+    labels = standedge_regions(maps_u8, mask, params["h"])
+    # if "tb" in params:   # hierarchical watershed
+    #     labels = hierarchical_cut(*hierarchy(maps_u8, mask), mask, params["tb"])
     if not params["min_area_ha"]:
         return labels
     return merge_small(labels, params["min_area_ha"] * 10_000 / cell_m ** 2)
@@ -240,7 +240,7 @@ def tune(val_items, cfg: dict, log=print) -> tuple[dict, list[dict]]:
     pc = cfg["post"]
     rows = []
     for h in pc["h"]:
-        unmerged_labels = [regions_a(maps, mask, h) for maps, mask, _, _ in val_items]
+        unmerged_labels = [standedge_regions(maps, mask, h) for maps, mask, _, _ in val_items]
         for min_ha in pc["min_area_ha"]:
             counts = [quick_counts(merge_small(lab, min_ha * 10_000 / cell_m ** 2), gt, pc["iou"])
                       for lab, (_, _, gt, cell_m) in zip(unmerged_labels, val_items)]
@@ -249,6 +249,6 @@ def tune(val_items, cfg: dict, log=print) -> tuple[dict, list[dict]]:
                          "n_pred": sum(c[3] for c in counts)})
 
     best = max(rows, key=lambda r: r["f_beta"])   # max() keeps the first of equal rows
-    log(f"    method A: h {best['h']}, min area {best['min_area_ha']} ha: P {best['precision']:.3f} "
+    log(f"    StandEdge: h {best['h']}, min area {best['min_area_ha']} ha: P {best['precision']:.3f} "
         f"R {best['recall']:.3f} F{pc['beta']} {best['f_beta']:.3f}, {best['n_pred']} regions")
     return {"h": best["h"], "min_area_ha": best["min_area_ha"]}, rows
